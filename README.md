@@ -3,6 +3,10 @@
 AIを活用して動画・画像の**背景を自動透過**、または最大4倍の**超解像高画質化**を行うオールインワンローカルWebアプリケーションです。  
 **BiRefNet** / **u2net** による最高精度の背景除去と **Real-ESRGAN** / **GFPGAN** による高画質化、さらに **左右並列 Before/After プレビュー** を搭載しています。
 
+![Demo](demo.gif)
+
+*実行例: BiRefNetモデルを使用し、複雑な動作をする被写体でも高精度に背景のみを透過処理しています。*
+
 ---
 
 ## 🌟 主な機能
@@ -46,6 +50,64 @@ AIを活用して動画・画像の**背景を自動透過**、または最大4�
 | **Acceleration** | NVIDIA CUDA 12.x, cuDNN 9.x |
 | **Streaming** | Server-Sent Events (SSE) によるリアルタイム進捗配信 |
 | **Environment** | python-dotenv (`.env`), pyproject.toml |
+
+---
+
+## 📊 システムフロー / アーキテクチャ図解
+
+### 処理プロセス（フローチャート）
+
+```mermaid
+graph TD
+    A[動画 / 画像アップロード] --> B{処理モード選択}
+    B -->|背景透過| C[FFmpeg: フレーム分解]
+    B -->|超解像| G2[Real-ESRGAN / GFPGAN]
+    C --> D{AI背景除去}
+    D -->|GPU加速| E["rembg: BiRefNet / u2net"]
+    E --> F[FFmpeg: 透過WebM生成]
+    F --> G[FFmpeg: 透過GIF生成]
+    G --> H[ダウンロード準備完了]
+    G2 --> H
+
+    subgraph セキュリティ層
+        A -.- S1["MIME + 画像シグネチャ検証"]
+        A -.- S2[BoundedSemaphore: 同時実行制限]
+    end
+
+    subgraph リアルタイム進捗
+        E -.-> P1[SSE: フレーム進捗通知]
+        G2 -.-> P2[SSE: 超解像進捗通知]
+    end
+```
+
+### シーケンス図
+
+```mermaid
+sequenceDiagram
+    participant User as ユーザー (Browser)
+    participant Flask as サーバー (Flask)
+    participant AI as AI Engine (rembg / Real-ESRGAN)
+    participant FF as FFmpeg
+
+    User->>Flask: 動画 / 画像アップロード & モデル選択
+    Flask->>Flask: MIME + シグネチャ検証 / セマフォ取得
+    Flask->>User: ジョブID発行
+
+    rect rgb(240, 240, 240)
+    Note over Flask, FF: 非同期処理開始
+    Flask->>FF: 動画から連番画像を抽出
+    loop 全フレーム
+        Flask->>AI: 背景除去 / 超解像リクエスト (GPU)
+        AI-->>Flask: 処理済み画像ファイル
+        Flask->>User: SSE進捗通知 (ETA計算)
+    end
+    Flask->>FF: 透過WebM / 高画質動画をエンコード
+    Flask->>FF: 透過GIFをエンコード
+    end
+
+    Flask-->>User: 完了通知 & ダウンロードリンク
+    User->>Flask: ファイルダウンロード
+```
 
 ---
 
