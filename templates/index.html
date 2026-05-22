@@ -214,9 +214,15 @@
                         accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,.gif,video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp,image/gif"
                         hidden>
                 </div>
-                <div class="selected-file" id="selectedFile" style="display: none;">
-                    <span class="file-icon">🎥</span>
-                    <span class="file-name" id="fileName"></span>
+                <div class="selected-file" id="selectedFile"
+                    style="display: none; padding: 10px; align-items: center; gap: 15px; text-align: left;">
+                    <img id="fileThumbnail" src="" alt="Thumbnail"
+                        style="display: none; width: 60px; height: 60px; object-fit: cover; border-radius: 8px;">
+                    <div style="display: flex; flex-direction: column; flex: 1; overflow: hidden; gap: 4px;">
+                        <span class="file-icon" style="margin: 0; font-size: 1.2rem; line-height: 1;">🎥</span>
+                        <span class="file-name" id="fileName"
+                            style="width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.9rem;"></span>
+                    </div>
                     <button class="btn-clear" id="clearFile">✕</button>
                 </div>
                 <button class="btn-primary" id="startProcess" disabled>
@@ -302,8 +308,8 @@
             <!-- Result Section -->
             <section class="result-section" id="resultSection" style="display: none;">
                 <div class="result-header">
-                    <h2>🎉 処理完了!</h2>
-                    <p>背景透過処理が完了しました。ダウンロードしてください。</p>
+                    <h2 id="resultTitle">🎉 処理完了!</h2>
+                    <p id="resultDesc">背景透過処理が完了しました。ダウンロードしてください。</p>
                 </div>
                 <!-- Job Summary -->
                 <div class="summary-card" id="jobSummary">
@@ -322,11 +328,60 @@
                 </div>
                 <!-- Preview Area -->
                 <div class="preview-area" id="previewArea">
+                    <div class="comparison-slider" id="comparisonSlider"
+                        style="display: none; position: relative; width: 100%; min-height: 200px; margin: 0 auto 15px auto; overflow: hidden; border-radius: 12px; background: #111; user-select: none;">
+                        <!-- After (right side, processed image - shown in full as background) -->
+                        <img id="sliderAfter" src="" alt="After"
+                            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
+                        <!-- Before (left side, original image - clipped via JS clip-path) -->
+                        <img id="sliderBefore" src="" alt="Before"
+                            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;">
+
+                        <!-- Labels -->
+                        <div
+                            style="position: absolute; top: 10px; left: 12px; background: rgba(0,0,0,0.6); color: white; padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; pointer-events: none; z-index: 6;">
+                            Before</div>
+                        <div
+                            style="position: absolute; top: 10px; right: 12px; background: rgba(102,126,234,0.8); color: white; padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; pointer-events: none; z-index: 6;">
+                            After</div>
+                        <!-- Divider line -->
+                        <div id="sliderDivider"
+                            style="position: absolute; top: 0; left: 50%; width: 2px; height: 100%; background: white; transform: translateX(-50%); pointer-events: none; z-index: 5;">
+                        </div>
+                        <!-- Handle icon -->
+                        <div id="sliderHandleIcon"
+                            style="position: absolute; top: 50%; left: 50%; width: 40px; height: 40px; background: white; color: #333; border-radius: 50%; display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.5); font-size: 1.1rem; z-index: 7;">
+                            ↔</div>
+                        <input type="range" min="0" max="100" value="50" id="sliderRange"
+                            style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; z-index: 10; margin: 0;">
+                    </div>
+                    <!-- Before/After Side-by-Side for Video -->
+                    <div id="videoSideBySide"
+                        style="display:none; width: 100%; margin: 0 auto 15px auto; border-radius: 12px; overflow: hidden;">
+                        <div style="display: flex; gap: 8px; width: 100%;">
+                            <div
+                                style="flex: 1; position: relative; background: #111; border-radius: 10px; overflow: hidden;">
+                                <div
+                                    style="position: absolute; top: 8px; left: 10px; background: rgba(0,0,0,0.65); color: white; padding: 3px 12px; border-radius: 16px; font-size: 0.75rem; z-index: 2; pointer-events: none;">
+                                    Before</div>
+                                <video id="videoBefore" src="" autoplay loop muted playsinline
+                                    style="width: 100%; display: block; border-radius: 10px;"></video>
+                            </div>
+                            <div
+                                style="flex: 1; position: relative; background: #111; border-radius: 10px; overflow: hidden;">
+                                <div
+                                    style="position: absolute; top: 8px; right: 10px; background: rgba(102,126,234,0.8); color: white; padding: 3px 12px; border-radius: 16px; font-size: 0.75rem; z-index: 2; pointer-events: none;">
+                                    After</div>
+                                <video id="videoAfter" src="" autoplay loop muted playsinline
+                                    style="width: 100%; display: block; border-radius: 10px;"></video>
+                            </div>
+                        </div>
+                    </div>
                     <div class="preview-container preview-transparent" id="previewContainer">
                         <img id="previewImage" src="" alt="Preview" style="display: none;">
                         <video id="previewVideo" src="" autoplay loop muted playsinline style="display: none;"></video>
                     </div>
-                    <p class="preview-label">* 透過結果プレビュー</p>
+                    <p class="preview-label" id="previewLabel">* 透過結果プレビュー / スライダー比較</p>
                 </div>
                 <div class="download-buttons">
                     <a class="btn-download webm" id="downloadWebm" href="#">
@@ -395,6 +450,7 @@
                                 <th>入力</th>
                                 <th>出力</th>
                                 <th>処理時間</th>
+                                <th>操作</th>
                             </tr>
                         </thead>
                         <tbody id="historyTableBody">
@@ -408,6 +464,11 @@
         <footer class="footer">
             <p>Powered by rembg & FFmpeg</p>
         </footer>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer"
+        style="position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px;">
     </div>
 
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>

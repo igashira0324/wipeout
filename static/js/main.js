@@ -3,6 +3,39 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+    // Toast Notification Function
+    function showToast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+        const toast = document.createElement('div');
+        toast.className = `toast toast-${type}`;
+        toast.style.padding = '12px 20px';
+        toast.style.borderRadius = '8px';
+        toast.style.color = 'white';
+        toast.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+        toast.style.display = 'flex';
+        toast.style.alignItems = 'center';
+        toast.style.gap = '10px';
+        toast.style.opacity = '1';
+        toast.style.transition = 'opacity 0.3s ease';
+        toast.style.fontSize = '0.9rem';
+        toast.style.zIndex = '9999';
+
+        let icon = 'ℹ️';
+        let bgColor = '#667eea';
+        if (type === 'warning') { icon = '⚠️'; bgColor = '#f59e0b'; }
+        if (type === 'error') { icon = '❌'; bgColor = '#ef4444'; }
+        if (type === 'success') { icon = '✅'; bgColor = '#10b981'; }
+
+        toast.style.background = bgColor;
+        toast.innerHTML = `<span style="font-size: 1.2rem;">${icon}</span><span>${message}</span>`;
+        container.appendChild(toast);
+
+        setTimeout(() => {
+            toast.style.opacity = '0';
+            setTimeout(() => toast.remove(), 300);
+        }, 3000);
+    }
     // Elements
     const uploadArea = document.getElementById('uploadArea');
     const fileInput = document.getElementById('fileInput');
@@ -67,6 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tabBtns = document.querySelectorAll('.tab-btn');
     const modePanels = document.querySelectorAll('.mode-panel');
     let currentMode = 'transparent'; // 'transparent' or 'upscale'
+    let tabStates = { 'transparent': 'upload', 'upscale': 'upload' };
 
     // Upscale settings
     let selectedUpscaleModel = 'RealESRGAN_x4plus';
@@ -121,22 +155,29 @@ document.addEventListener('DOMContentLoaded', () => {
     // Tab switching logic
     tabBtns.forEach(btn => {
         btn.addEventListener('click', async () => {
-            // Check if we are in result screen
-            if (resultSection.style.display === 'block') {
-                await resetToUploadState();
-            } else if (progressSection.style.display === 'block') {
-                // If processing, do not allow tab switch or confirm cancel
-                // For now, just return to prevent state corruption
+            const targetMode = btn.dataset.mode;
+
+            // If processing is active (progress section visible), block tab switch
+            if (progressSection.style.display === 'block') {
+                showToast('処理中はタブを切り替えられません', 'warning');
                 return;
             }
 
-            currentMode = btn.dataset.mode;
+            // If clicking the SAME tab button while in result or error: reset (start new job)
+            if (targetMode === currentMode) {
+                if (resultSection.style.display === 'block' || document.getElementById('errorSection').style.display === 'block') {
+                    await resetToUploadState();
+                }
+                return;
+            }
+
+            currentMode = targetMode;
 
             tabBtns.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
 
-            // Synchronize visibility of settings panels
-            showSection('upload');
+            // Restore saved section state for the target tab
+            showSection(tabStates[currentMode]);
 
             // Update UI strings
             const startBtnText = document.getElementById('startBtnText');
@@ -336,8 +377,44 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Update file icon based on file type
         const fileIcon = document.querySelector('.file-icon');
-        if (fileIcon) {
-            fileIcon.textContent = isImage ? '🖼️' : '🎥';
+        const thumbnail = document.getElementById('fileThumbnail');
+
+        if (isImage) {
+            if (fileIcon) fileIcon.style.display = 'none';
+            if (thumbnail) {
+                thumbnail.style.display = 'block';
+                thumbnail.src = URL.createObjectURL(file);
+            }
+        } else {
+            if (thumbnail) thumbnail.style.display = 'none';
+            if (fileIcon) {
+                fileIcon.style.display = 'block';
+                fileIcon.textContent = '🎥';
+            }
+
+            // Try to extract first frame from video for thumbnail
+            try {
+                const video = document.createElement('video');
+                video.preload = 'metadata';
+                video.onloadedmetadata = function () {
+                    video.currentTime = Math.min(1, video.duration / 2);
+                };
+                video.onseeked = function () {
+                    if (thumbnail) {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                        thumbnail.src = canvas.toDataURL();
+                        thumbnail.style.display = 'block';
+                        if (fileIcon) fileIcon.style.display = 'none';
+                    }
+                };
+                video.src = URL.createObjectURL(file);
+            } catch (e) {
+                console.log('Video thumbnail generation failed', e);
+            }
         }
 
         selectedFile.style.display = 'flex';
@@ -439,16 +516,54 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     document.getElementById('summaryTime').textContent = `${data.processing_time}秒`;
 
-                    // Update preview
+                    // Unified preview: use comparison slider for images, video for video, image for GIF/fallback
                     const previewImage = document.getElementById('previewImage');
                     const previewVideo = document.getElementById('previewVideo');
+                    const comparisonSlider = document.getElementById('comparisonSlider');
+                    const sliderBeforeEl = document.getElementById('sliderBefore');
+                    const sliderAfterEl = document.getElementById('sliderAfter');
+                    const sliderRange = document.getElementById('sliderRange');
+                    const previewContainer = document.getElementById('previewContainer');
 
-                    // Unified preview for all upscale results (including GIF) using img tag
-                    previewImage.src = data.image_url;
-                    previewImage.style.display = 'block';
-                    previewImage.style.cursor = 'pointer';
-                    previewVideo.style.display = 'none';
-                    previewImage.onclick = openModal;
+                    const isGif = currentFile && currentFile.name.toLowerCase().endsWith('.gif');
+                    const canShowSlider = comparisonSlider && currentFile && isImageFile && !isGif;
+
+                    if (canShowSlider) {
+                        comparisonSlider.style.display = 'block';
+                        previewContainer.style.display = 'none';
+
+                        // Set onload BEFORE assigning src to guarantee callback fires
+                        sliderAfterEl.onload = () => {
+                            if (sliderAfterEl.naturalWidth && sliderAfterEl.naturalHeight) {
+                                comparisonSlider.style.aspectRatio = `${sliderAfterEl.naturalWidth} / ${sliderAfterEl.naturalHeight}`;
+                            }
+                        };
+                        sliderAfterEl.src = data.image_url;
+                        sliderBeforeEl.src = URL.createObjectURL(currentFile);
+                        sliderRange.value = 50;
+                        sliderBeforeEl.style.clipPath = 'inset(0 50% 0 0)';
+                        const sliderDivider = document.getElementById('sliderDivider');
+                        if (sliderDivider) sliderDivider.style.left = '50%';
+                        document.getElementById('sliderHandleIcon').style.left = '50%';
+
+                        const newRange = sliderRange.cloneNode(true);
+                        sliderRange.parentNode.replaceChild(newRange, sliderRange);
+
+                        newRange.addEventListener('input', (e) => {
+                            const val = e.target.value;
+                            sliderBeforeEl.style.clipPath = `inset(0 ${100 - val}% 0 0)`;
+                            if (sliderDivider) sliderDivider.style.left = `${val}%`;
+                            document.getElementById('sliderHandleIcon').style.left = `${val}%`;
+                        });
+                    } else {
+                        if (comparisonSlider) comparisonSlider.style.display = 'none';
+                        previewContainer.style.display = 'block';
+                        previewImage.src = data.image_url;
+                        previewImage.style.display = 'block';
+                        previewImage.style.cursor = 'pointer';
+                        previewVideo.style.display = 'none';
+                        previewImage.onclick = openModal;
+                    }
 
                     showSection('result');
                     loadHistory();
@@ -539,10 +654,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
                         const previewImage = document.getElementById('previewImage');
                         const previewVideo = document.getElementById('previewVideo');
-                        previewImage.src = data.image_url;
-                        previewImage.style.display = 'block';
-                        previewVideo.style.display = 'none';
-                        previewImage.onclick = openModal;
+                        const comparisonSlider = document.getElementById('comparisonSlider');
+                        const sliderBefore = document.getElementById('sliderBefore');
+                        const sliderAfter = document.getElementById('sliderAfter');
+                        const previewContainer = document.getElementById('previewContainer');
+
+                        if (comparisonSlider && isImageFile && !currentFile.name.toLowerCase().endsWith('.gif')) {
+                            comparisonSlider.style.display = 'block';
+                            previewContainer.style.display = 'none';
+
+                            const sliderRange = document.getElementById('sliderRange');
+                            const sliderDivider = document.getElementById('sliderDivider');
+
+                            // Set onload BEFORE assigning src to guarantee callback fires
+                            sliderAfter.onload = () => {
+                                if (sliderAfter.naturalWidth && sliderAfter.naturalHeight) {
+                                    comparisonSlider.style.aspectRatio = `${sliderAfter.naturalWidth} / ${sliderAfter.naturalHeight}`;
+                                }
+                            };
+                            sliderAfter.src = data.image_url;
+                            sliderBefore.src = URL.createObjectURL(currentFile);
+
+                            sliderRange.value = 50;
+                            sliderBefore.style.clipPath = 'inset(0 50% 0 0)';
+                            if (sliderDivider) sliderDivider.style.left = '50%';
+                            document.getElementById('sliderHandleIcon').style.left = '50%';
+
+                            const newRange = sliderRange.cloneNode(true);
+                            sliderRange.parentNode.replaceChild(newRange, sliderRange);
+
+                            newRange.addEventListener('input', (e) => {
+                                const val = e.target.value;
+                                sliderBefore.style.clipPath = `inset(0 ${100 - val}% 0 0)`;
+                                if (sliderDivider) sliderDivider.style.left = `${val}%`;
+                                document.getElementById('sliderHandleIcon').style.left = `${val}%`;
+                            });
+                        } else {
+                            if (comparisonSlider) comparisonSlider.style.display = 'none';
+                            previewContainer.style.display = 'block';
+                            previewImage.src = data.image_url;
+                            previewImage.style.display = 'block';
+                            previewVideo.style.display = 'none';
+                            previewImage.onclick = openModal;
+                        }
 
                     } else {
                         // Video / Animated GIF result
@@ -580,20 +734,73 @@ document.addEventListener('DOMContentLoaded', () => {
                         // Update preview for video
                         const previewImage = document.getElementById('previewImage');
                         const previewVideo = document.getElementById('previewVideo');
+                        const comparisonSlider = document.getElementById('comparisonSlider');
+                        const previewContainer = document.getElementById('previewContainer');
+                        const videoSideBySide = document.getElementById('videoSideBySide');
+
+                        if (comparisonSlider) comparisonSlider.style.display = 'none';
 
                         if (data.video_ext === 'gif') {
                             // Display animated GIF in img tag
+                            if (videoSideBySide) videoSideBySide.style.display = 'none';
+                            if (previewContainer) previewContainer.style.display = 'block';
                             previewImage.src = data.video_url;
                             previewImage.style.display = 'block';
                             previewVideo.style.display = 'none';
                             previewImage.onclick = openModal;
                         } else {
-                            if (data.video_url || data.webm_url) {
-                                previewVideo.src = data.video_url || data.webm_url;
+                            const processedVideoUrl = data.video_url || data.webm_url;
+                            const originalVideoUrl = currentFile ? URL.createObjectURL(currentFile) : null;
+
+                            if (processedVideoUrl && originalVideoUrl && videoSideBySide) {
+                                // Side-by-side: Before (left) / After (right)
+                                videoSideBySide.style.display = 'block';
+                                if (previewContainer) previewContainer.style.display = 'none';
+
+                                let videoBefore = document.getElementById('videoBefore');
+                                let videoAfter = document.getElementById('videoAfter');
+
+                                if (videoBefore && videoAfter) {
+                                    // Clone to remove any previously attached event listeners
+                                    const newVideoBefore = videoBefore.cloneNode(true);
+                                    const newVideoAfter = videoAfter.cloneNode(true);
+                                    videoBefore.parentNode.replaceChild(newVideoBefore, videoBefore);
+                                    videoAfter.parentNode.replaceChild(newVideoAfter, videoAfter);
+
+                                    videoBefore = newVideoBefore;
+                                    videoAfter = newVideoAfter;
+
+                                    videoBefore.src = originalVideoUrl;
+                                    videoAfter.src = processedVideoUrl;
+
+                                    // Synchronization logic (Master = After, Slave = Before)
+                                    videoAfter.addEventListener('play', () => { videoBefore.play().catch(() => { }); });
+                                    videoAfter.addEventListener('pause', () => { videoBefore.pause(); });
+                                    videoAfter.addEventListener('seeked', () => { videoBefore.currentTime = videoAfter.currentTime; });
+
+                                    // Sync time when looping or drifting by more than 0.1 seconds
+                                    videoAfter.addEventListener('timeupdate', () => {
+                                        if (Math.abs(videoBefore.currentTime - videoAfter.currentTime) > 0.1) {
+                                            videoBefore.currentTime = videoAfter.currentTime;
+                                        }
+                                    });
+
+                                    videoBefore.load();
+                                    videoAfter.load();
+
+                                    // Start playing the master video; slave will follow automatically
+                                    videoAfter.play().catch(() => { });
+                                }
+                            } else if (processedVideoUrl) {
+                                // Fallback: only show processed video
+                                if (videoSideBySide) videoSideBySide.style.display = 'none';
+                                if (previewContainer) previewContainer.style.display = 'block';
+                                previewVideo.src = processedVideoUrl;
                                 previewVideo.style.display = 'block';
                                 previewImage.style.display = 'none';
                             } else {
-                                // Fallback if URL missing
+                                if (videoSideBySide) videoSideBySide.style.display = 'none';
+                                if (previewContainer) previewContainer.style.display = 'block';
                                 previewImage.src = '/static/images/placeholder.png';
                                 previewImage.style.display = 'block';
                                 previewVideo.style.display = 'none';
@@ -759,7 +966,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Show section
     function showSection(section) {
+        // Save current state for tab
+        tabStates[currentMode] = section;
+
         uploadSection.style.display = section === 'upload' ? 'flex' : 'none';
+
+        // Update dynamic text for result section
+        if (section === 'result') {
+            const resultTitle = document.getElementById('resultTitle');
+            const resultDesc = document.getElementById('resultDesc');
+            const previewLabel = document.getElementById('previewLabel');
+
+            if (currentMode === 'transparent') {
+                if (resultTitle) resultTitle.innerHTML = '🎉 処理完了!';
+                if (resultDesc) resultDesc.textContent = '背景透過処理が完了しました。ダウンロードしてください。';
+                if (previewLabel) previewLabel.textContent = '* 透過結果プレビュー / スライダー比較';
+            } else {
+                if (resultTitle) resultTitle.innerHTML = '✨ 高画質化完了!';
+                if (resultDesc) resultDesc.textContent = '高画質化処理が完了しました。ダウンロードしてください。';
+                if (previewLabel) previewLabel.textContent = '* 高画質化結果プレビュー / スライダー比較';
+            }
+        }
 
         // Settings panels are managed by mode
         if (section === 'upload') {
@@ -897,7 +1124,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (history.length === 0) {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td colspan="8" style="text-align:center; color: var(--text-secondary);">履歴はありません</td>';
+            tr.innerHTML = '<td colspan="9" style="text-align:center; color: var(--text-secondary);">履歴はありません</td>';
             tbody.appendChild(tr);
             return;
         }
@@ -921,8 +1148,86 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td>${item.input_size || item.size || '-'}</td>
                 <td>${item.output_size || item.size || '-'}</td>
                 <td>${item.processing_time}</td>
+                <td>
+                    <button class="btn-replay" data-mode="${item.type.includes('Upscale') ? 'upscale' : 'transparent'}" 
+                            data-model="${item.model}" data-bg="${item.bg_color}" 
+                            title="この設定で再処理"
+                            style="background: rgba(255,255,255,0.1); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; padding: 4px 8px; cursor: pointer; transition: all 0.2s;">
+                        🔄復元
+                    </button>
+                </td>
             `;
             tbody.appendChild(tr);
+
+            const btnReplay = tr.lastElementChild.querySelector('.btn-replay');
+            if (btnReplay) {
+                btnReplay.addEventListener('click', (e) => {
+                    const mode = e.currentTarget.dataset.mode;
+                    const model = e.currentTarget.dataset.model;
+                    const bg = e.currentTarget.dataset.bg;
+
+                    const progressSection = document.getElementById('progressSection');
+                    if (progressSection && progressSection.style.display === 'block') {
+                        showToast('処理中は設定を復元できません', 'warning');
+                        return;
+                    }
+
+                    // Switch tab
+                    const tabBtns = document.querySelectorAll('.tab-btn');
+                    const targetTab = Array.from(tabBtns).find(btn => btn.dataset.mode === mode);
+                    if (targetTab) targetTab.click();
+
+                    if (mode === 'transparent') {
+                        const modelInput = document.querySelector(`input[name="model"][value="${model}"]`);
+                        if (modelInput) {
+                            modelInput.checked = true;
+                            document.querySelectorAll('#modelSelection .model-card').forEach(c => c.classList.remove('active'));
+                            modelInput.closest('.model-card').classList.add('active');
+                            selectedModel = model;
+                        }
+
+                        let formatBg = bg;
+                        if (!bg || bg === 'N/A') formatBg = 'transparent';
+
+                        const bgInput = document.querySelector(`input[name="bgColor"][value="${formatBg}"]`);
+                        if (bgInput) {
+                            bgInput.checked = true;
+                            document.querySelectorAll('.bg-option').forEach(o => o.classList.remove('active'));
+                            bgInput.closest('.bg-option').classList.add('active');
+                            selectedBgColor = formatBg;
+                            document.getElementById('customColorPicker').style.display = 'none';
+                        } else if (formatBg.startsWith('#')) {
+                            // Custom color
+                            const customInput = document.querySelector(`input[name="bgColor"][value="custom"]`);
+                            if (customInput) {
+                                customInput.checked = true;
+                                document.querySelectorAll('.bg-option').forEach(o => o.classList.remove('active'));
+                                customInput.closest('.bg-option').classList.add('active');
+                                document.getElementById('customColorPicker').style.display = 'flex';
+                                selectedBgColor = formatBg;
+                                customColor = formatBg;
+                                const colorPicker = document.getElementById('colorPicker');
+                                const hexInput = document.getElementById('hexInput');
+                                const customColorPreview = document.getElementById('customColorPreview');
+                                if (colorPicker) colorPicker.value = formatBg;
+                                if (hexInput) hexInput.value = formatBg;
+                                if (customColorPreview) customColorPreview.style.backgroundColor = formatBg;
+                            }
+                        }
+                    } else {
+                        const modelInput = document.querySelector(`input[name="upscaleModel"][value="${model}"]`);
+                        if (modelInput) {
+                            modelInput.checked = true;
+                            document.querySelectorAll('.upscale-options-section .model-card').forEach(c => c.classList.remove('active'));
+                            modelInput.closest('.model-card').classList.add('active');
+                            selectedUpscaleModel = model;
+                        }
+                    }
+
+                    showToast('設定を復元しました', 'success');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+            }
         });
     }
 

@@ -1,0 +1,18 @@
+flask>=3.1.3,<4.0
+rembg[cpu]>=2.0.50
+pillow>=10.0.0
+numpy>=1.24.0
+realesrgan
+basicsr
+facexlib
+gfpgan
+opencv-python
+tqdm
+mediapipe  # Optional but often useful for face detection
+psutil
+ffmpeg-python
+requests
+onnxruntime
+python-dotenv
+torch --index-url https://download.pytorch.org/whl/cpu
+torchvision --index-url https://download.pytorch.org/whl/cpu

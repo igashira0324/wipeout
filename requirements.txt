@@ -1,4 +1,4 @@
-flask>=3.0.0
+flask>=3.1.3,<4.0
 rembg[gpu]>=2.0.50
 pillow>=10.0.0
 numpy>=1.24.0
@@ -14,6 +14,6 @@ psutil
 ffmpeg-python
 requests
 onnxruntime-gpu
+python-dotenv
 torch
 torchvision
-torchaudio --index-url https://download.pytorch.org/whl/cu118

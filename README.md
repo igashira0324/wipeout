@@ -1,96 +1,137 @@
-# Video Background Remover & Upscaler
+# Wipeout - AI Background Remover & Upscaler
 
-AIを活用して動画や画像の背景を自動透過、または4倍の高画質化（超解像）を行うオールインワンWebアプリケーションです。最新の **BiRefNet** による背景除去と、**Real-ESRGAN** による強力な高画質化機能を備えています。
+AIを活用して動画・画像の**背景を自動透過**、または最大4倍の**超解像高画質化**を行うオールインワンローカルWebアプリケーションです。  
+**BiRefNet** / **u2net** による最高精度の背景除去と **Real-ESRGAN** / **GFPGAN** による高画質化、さらに **左右並列 Before/After プレビュー** を搭載しています。
 
-![Demo](demo.gif)
-
-*実行例: 複雑な背景からの切り抜きと、アニメGIFの透明度を維持したままの4倍高画質化に対応。*
+---
 
 ## 🌟 主な機能
 
 ### 1. 背景透過処理 (Background Removal)
-- **最高精度のモデル**: 標準的な `u2net` に加え、髪の毛まで繊細に切り抜く最先端の `BiRefNet` モデルを選択可能。
-- **柔軟な背景指定**: 透明背景だけでなく、合成用の黒・白・カスタム（クロマキー）色を自由に指定可能。
-- **フル透過出力**: アルファチャンネル付き WebM および透過映像を生成。
+- **高精度モデル選択**: `u2net_human_seg` / `birefnet-general` / `birefnet-portrait` から用途に合わせて選択可能。
+- **柔軟な背景指定**: 透明・黒・白・カスタム（クロマキー）色を自由に設定。
+- **フル透過出力**: アルファチャンネル付き WebM および透過 GIF を生成。
 
-### 2. 高画質化 (Super Resolution / Upscale)
-- **AI超解像**: 画像や動画を2倍、4倍に美しく拡大する `Real-ESRGAN` 搭載。
-- **顔修復機能**: `GFPGAN` と連携し、古い低画質動画の顔を驚くほど鮮明に復元。
-- **アニメ特化モデル**: アニメ動画・イラストに最適化された専用モデルを選択可能。
+### 2. 高画質化 (Super Resolution)
+- **AI超解像**: 画像・動画を2〜4倍に美しく拡大する `Real-ESRGAN` 搭載。
+- **顔修復機能**: `GFPGAN` と連携し、人物の顔を鮮明に復元。
+- **アニメ特化モデル**: アニメ動画・イラストに最適化された専用モデルも選択可能。
 
-### 3. 高度なGIFサポート (Advanced GIF Engine)
-- **透過の完全維持**: 透過情報を持つGIFを読み込み、透明度を維持したまま高画質化が可能。
-- **リアルタイム進捗**: アニメーションGIFの処理中も、動画と同様にフレーム単位での進捗表示とキャンセルが可能。
+### 3. 高度な GIF サポート
+- **透過の完全維持**: 透明度を持つ GIF の高画質化に完全対応。
+- **リアルタイム進捗**: フレーム単位での進捗表示とキャンセル機能。
 
-### 4. 快適なUI/UX
-- **直感的なタブ切り替え**: 背景透過と高画質化をシームレスに切り替えて継続的に処理可能。
-- **リソースモニタ**: CPU, RAM, GPU(VRAM) の使用状況をリアルタイムで監視。
-- **安定したETA表示**: 過去の処理速度から残り時間を高精度に予測。
+### 4. Before/After プレビュー比較
+- **画像**: スライダーを左右にドラッグして処理前後を即座に比較。
+- **動画**: 左側 Before（元動画）/ 右側 After（処理済み動画）を**同時ループ再生**で同期比較。
+  - `timeupdate` イベントによるミリ秒単位の再生同期。
+
+### 5. 🛡️ セキュリティ・堅牢性向上 <span class="badge badge-secure" style="background: rgba(255, 82, 82, 0.25); color: #ff7676; border: 1px solid rgba(255, 82, 82, 0.4); padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: bold;">SECURE</span>
+- **インプットバリデーションの二重検証**: アップロードファイルの拡張子検証に加えて、MIMEタイプ検証と Pillow による2KB画像シグネチャ（バイナリ構造）検証を実行し、不正ファイルによるサーバー障害を防止。
+- **OSコマンドインジェクション対策**: FFmpeg や OpenCV などの外部プロセス実行時に `shell=False` を明示し、引数を安全な配列で引き渡し。
+- **ジョブの同時実行セマフォ制御**: `BoundedSemaphore` による同時ジョブ制限。リソースの過負荷や VRAM 枯渇 (OOM) を防ぎ、上限を超えるジョブはキューイングして順次実行。
+- **安全なバインド制限**: Webサーバーをデフォルトで `127.0.0.1` (localhost) にバインドし、意図しない外部ネットワークからのアクセスを防止。
+
+---
 
 ## 🛠 技術スタック
 
 | カテゴリ | 技術 / ライブラリ |
 | :--- | :--- |
-| **Backend** | Python 3.x, Flask |
-| **Upscale** | Real-ESRGAN (x4plus, x4plus_anime), GFPGAN |
+| **Backend** | Python 3.11〜3.13 (推奨: 3.11.9), Flask 3.1.3 |
 | **BG Removal** | rembg (BiRefNet, u2net), ONNXRuntime-GPU |
-| **Media Engine**| FFmpeg, OpenCV, Pillow |
-| **Frontend** | Vanilla JavaScript (ES6+), CSS3 (Modern Glassmorphism) |
-| **Acceleration** | NVIDIA CUDA 11.x/12.x, cuDNN 9.x |
+| **Upscale** | Real-ESRGAN (x4plus, x4plus_anime), GFPGAN |
+| **Media Engine** | FFmpeg, OpenCV, Pillow |
+| **Frontend** | Vanilla JavaScript (ES6+), CSS3 (Glassmorphism) |
+| **Acceleration** | NVIDIA CUDA 12.x, cuDNN 9.x |
+| **Streaming** | Server-Sent Events (SSE) によるリアルタイム進捗配信 |
+| **Environment** | python-dotenv (`.env`), pyproject.toml |
 
-## 📊 システムフロー
+---
 
-### 統合処理プロセス
+## 🚀 セットアップと実行
 
-```mermaid
-graph TD
-    A[ファイルアップロード] --> B{モード選択}
-    B -->|背景透過| C[BiRefNet/u2net 推論]
-    B -->|高画質化| D[Real-ESRGAN/GFPGAN 推論]
-    
-    C --> E[透過パス保持]
-    D --> F[アルファチャンネル成分の個別拡大]
-    
-    E --> G[FFmpeg: 透過WebM/GIF生成]
-    F --> G
-    
-    subgraph Engine
-        C
-        D
-    end
-```
+Wipeout の実行には、システムに **FFmpeg** がインストールされ、環境変数 `PATH` に追加されている必要があります。
 
-## 🚀 セットアップ
+### 📋 推奨 Python バージョン
+- **Python 3.11.x 〜 3.13.x (推奨: 3.11.9)**
 
-### 1. 依存関係のインストール
+---
 
-FFmpegがシステムにインストールされ、PATHが通っていることを確認してください。
+### A.  Windows ユーザー向け (ワンクリック起動)
 
-```bash
-# 仮想環境の作成
-python -m venv venv
-.\venv\Scripts\activate
+Windows環境では、ハードウェアの自動検出と依存パッケージの適応的切り替えインストールに対応した専用バッチファイルを利用できます。
 
-# ライブラリのインストール
-pip install -r requirements.txt
-# GPU用のtorch (環境に合わせてバージョン調整)
-pip install torch --index-url https://download.pytorch.org/whl/cu124
-```
+1. **バッチファイルの起動**:
+   リポジトリルートにある `start_wipeout.bat` をダブルクリックまたはコマンドプロンプト/PowerShellから起動します。
+   ```cmd
+   start_wipeout.bat
+   ```
+2. **自動セットアップ**:
+   - 初回起動時、`.env` ファイルが自動生成されます。
+   - 推奨 Python バージョンが確認されます。
+   - `nvidia-smi` の有無を自動判定し、**NVIDIA GPU (CUDA環境)** が検出された場合は GPU 高速化版 (`requirements.txt`) を、検出されない場合は CPU 動作版 (`requirements-cpu.txt`) を適応的にインストールします。
+   - `venv` 仮想環境の構築から Flask サーバーの起動、ブラウザの自動展開まで一括で自動実行されます。
 
-### 2. cuDNNの設定
+---
 
-NVIDIA GPUをフル活用するために `cuDNN` の導入を推奨します。`app.py` 内で cuDNN のパスを自動追加する設定が含まれています。
+### B. macOS / Linux / Windows 手動セットアップ
 
-### 3. 実行
+1. **仮想環境の作成と有効化**:
+   ```bash
+   # 仮想環境作成
+   python -m venv venv
+   
+   # 有効化 (Windows)
+   venv\Scripts\activate
+   # 有効化 (macOS / Linux)
+   source venv/bin/activate
+   ```
 
-```bash
-run_app.bat  # または python app.py
-```
-ブラウザで [http://127.0.0.1:5000](http://127.0.0.1:5000) にアクセスします。
+2. **環境設定ファイルのコピー**:
+   ```bash
+   cp .env.example .env
+   ```
+   設定（ポート、同時実行制限、ディレクトリなど）を変更したい場合は `.env` をエディタで編集します。
 
-## 📝 最近の修正・改善点 (v2.0)
+3. **依存関係のインストール**:
+   - **GPU (CUDA 12.1以上搭載) を使用する場合**:
+     ```bash
+     pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+     pip install -r requirements.txt
+     ```
+   - **CPU のみで使用する場合**:
+     ```bash
+     pip install -r requirements-cpu.txt
+     ```
 
-- **透過GIFの完全対応**: 透過GIFの高画質化において、背景が白く塗りつぶされる不具合を修正。
-- **進捗追跡の統一**: GIFの高画質化も非同期処理（SSE）に統合し、進捗バーとキャンセル機能が有効化。
-- **UI同期の最適化**: 処理終了後、タブを切り替えるだけで自動的に前の作業をクリーンアップし、次の作業へ移れるように改善。
-- **OpenCVのアルファ保持**: 画像読み込み時に透過情報が破棄される `cv2.imread` の仕様を `IMREAD_UNCHANGED` で回避し、高精度な出力を実現。
+4. **アプリケーションの起動**:
+   ```bash
+   python app.py
+   ```
+   ブラウザで [http://127.0.0.1:5000](http://127.0.0.1:5000) にアクセスします。
+
+---
+
+## 📝 更新履歴
+
+### v3.1 (2026-05-23) <span class="badge badge-secure" style="background: rgba(255, 82, 82, 0.25); color: #ff7676; border: 1px solid rgba(255, 82, 82, 0.4); padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: bold;">LATEST</span>
+- **MIME & 画像シグネチャ二重検証**: 不正ファイルによるサーバーサイド攻撃やバグを防御。
+- **コマンドインジェクションの完全防御**: 外部プロセス呼び出し時に `shell=False` を明示し、安全に引数を処理。
+- **同時実行数制御 (BoundedSemaphore)**: 同時に実行可能なジョブ数を制限し、過負荷や VRAM 枯渇 (OOM) を防止。
+- **.env 環境設定**: 設定値を環境変数から注入可能とし、起動時にデフォルトでローカルホスト（`127.0.0.1`）に安全にバインド。
+- **高機能起動バッチの刷新**: CUDA自動判定、.env自動作成、Pythonバージョン検査を完備。
+
+### v3.0 (2026-03-01)
+- **動画 Before/After 左右並列プレビュー**: ボタン切替方式を廃止し、左右に元動画・処理済み動画を同時表示。
+- **再生同期**: `timeupdate` イベントでミリ秒単位の再生位置を常時同期し、ループ時のズレを解消。
+- **SSE レースコンディション修正**: `video_url` / `image_url` 等の結果 URL を `status='完了'` セットより**前**に設定するよう修正。プレビューが壊れていた根本原因を解消。
+
+### v2.5
+- **高画質化 Before/After スライダー**: 高画質化結果にも画像スライダー比較プレビューを追加。
+- **動的アスペクト比**: 画像の実寸から JS でアスペクト比を計算しスライダーに適用。
+- **タブ切替後の結果保持**: タブ切替後も処理結果・プレビュー・ダウンロードリンクが保持されるよう改善。
+
+### v2.0
+- **透過 GIF 完全対応**: 透過情報を持つ GIF の高画質化に対応。
+- **自動クリーンアップ**: 処理完了後に一時フレーム・ファイルを自動削除しディスクを節約。
