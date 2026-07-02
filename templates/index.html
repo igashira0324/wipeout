@@ -91,7 +91,82 @@
                                 </div>
                             </div>
                         </label>
+                        <label class="model-card">
+                            <input type="radio" name="model" value="bria-rmbg">
+                            <div class="model-card-content">
+                                <span class="model-icon">🏆</span>
+                                <div class="model-info">
+                                    <span class="model-name">bria-rmbg</span>
+                                    <span class="model-desc">BRIA RMBG・複雑背景に強い（非商用）</span>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="model-card">
+                            <input type="radio" name="model" value="birefnet-hrsod">
+                            <div class="model-card-content">
+                                <span class="model-icon">🔬</span>
+                                <div class="model-info">
+                                    <span class="model-name">birefnet-hrsod</span>
+                                    <span class="model-desc">高解像度特化・髪や細部に強い</span>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="model-card">
+                            <input type="radio" name="model" value="isnet-anime">
+                            <div class="model-card-content">
+                                <span class="model-icon">🎨</span>
+                                <div class="model-info">
+                                    <span class="model-name">isnet-anime</span>
+                                    <span class="model-desc">アニメ・イラスト特化</span>
+                                </div>
+                            </div>
+                        </label>
                     </div>
+                </section>
+
+                <!-- Quality Preset Section -->
+                <section class="model-selection-section" id="qualitySection">
+                    <h2 class="section-title section-title-inline">
+                        品質プリセット
+                        <span class="section-subtitle-inline">（高品質以上はエッジ処理が加わるため処理時間が増加します）</span>
+                    </h2>
+                    <div class="model-grid">
+                        <label class="model-card quality-card active">
+                            <input type="radio" name="quality" value="standard" checked>
+                            <div class="model-card-content">
+                                <span class="model-icon">⚡</span>
+                                <div class="model-info">
+                                    <span class="model-name">標準</span>
+                                    <span class="model-desc">最速・マスクをそのまま適用</span>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="model-card quality-card">
+                            <input type="radio" name="quality" value="high">
+                            <div class="model-card-content">
+                                <span class="model-icon">💎</span>
+                                <div class="model-info">
+                                    <span class="model-name">高品質</span>
+                                    <span class="model-desc">エッジ整形＋色にじみ除去（デフリンジ）</span>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="model-card quality-card">
+                            <input type="radio" name="quality" value="ultra">
+                            <div class="model-card-content">
+                                <span class="model-icon">👑</span>
+                                <div class="model-info">
+                                    <span class="model-name">最高品質</span>
+                                    <span class="model-desc">アルファマッティング・髪や毛先まで精密</span>
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+                    <label class="checkbox-container" style="margin-top: 12px;">
+                        <input type="checkbox" id="temporalSmooth" checked>
+                        <span class="checkmark"></span>
+                        <span class="label-text">動画のちらつき低減（フレーム間アルファスムージング）</span>
+                    </label>
                 </section>
 
                 <!-- Background Color Options Section -->

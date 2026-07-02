@@ -12,9 +12,12 @@ AIを活用して動画・画像の**背景を自動透過**、または最大4�
 ## 🌟 主な機能
 
 ### 1. 背景透過処理 (Background Removal)
-- **高精度モデル選択**: `u2net_human_seg` / `birefnet-general` / `birefnet-portrait` から用途に合わせて選択可能。
+- **高精度モデル選択**: `u2net_human_seg` / `birefnet-general` / `birefnet-portrait` / `bria-rmbg` (BRIA RMBG・非商用) / `birefnet-hrsod` (高解像度・髪特化) / `isnet-anime` (アニメ特化) から用途に合わせて選択可能。
+- **品質プリセット** <span style="font-weight:bold;">NEW</span>: 標準（最速）/ 高品質（エッジ整形＋デフリンジ）/ 最高品質（アルファマッティング）の3段階。
+- **デフリンジ（色にじみ除去）**: `pymatting` の前景色推定により、半透明エッジに残る背景色のハローを除去。合成先を選ばないクリーンな透過素材を生成。
+- **動画ちらつき低減**: 動き適応型の時間的アルファスムージングで、フレーム間の境界の揺れ（フリッカー）を抑制。
 - **柔軟な背景指定**: 透明・黒・白・カスタム（クロマキー）色を自由に設定。
-- **フル透過出力**: アルファチャンネル付き WebM および透過 GIF を生成。
+- **フル透過出力**: アルファチャンネル付き WebM（VP9 CRF 固定品質モード）および透過 GIF を生成。
 
 ### 2. 高画質化 (Super Resolution)
 - **AI超解像**: 画像・動画を2〜4倍に美しく拡大する `Real-ESRGAN` 搭載。
@@ -43,7 +46,8 @@ AIを活用して動画・画像の**背景を自動透過**、または最大4�
 | カテゴリ | 技術 / ライブラリ |
 | :--- | :--- |
 | **Backend** | Python 3.11〜3.13 (推奨: 3.11.9), Flask 3.1.3 |
-| **BG Removal** | rembg (BiRefNet, u2net), ONNXRuntime-GPU |
+| **BG Removal** | rembg (BiRefNet, BRIA RMBG, u2net, ISNet), ONNXRuntime-GPU |
+| **Quality Pipeline** | pymatting（前景色推定・アルファマッティング）, 動き適応時間的スムージング |
 | **Upscale** | Real-ESRGAN (x4plus, x4plus_anime), GFPGAN |
 | **Media Engine** | FFmpeg, OpenCV, Pillow |
 | **Frontend** | Vanilla JavaScript (ES6+), CSS3 (Glassmorphism) |
@@ -177,7 +181,16 @@ Windows環境では、ハードウェアの自動検出と依存パッケージ�
 
 ## 📝 更新履歴
 
-### v3.1 (2026-05-23) <span class="badge badge-secure" style="background: rgba(255, 82, 82, 0.25); color: #ff7676; border: 1px solid rgba(255, 82, 82, 0.4); padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: bold;">LATEST</span>
+### v3.2 (2026-07-03) <span class="badge badge-secure" style="background: rgba(82, 196, 255, 0.25); color: #76c7ff; border: 1px solid rgba(82, 196, 255, 0.4); padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: bold;">LATEST</span>
+- **品質プリセット導入**: 標準 / 高品質 / 最高品質 の3段階（`quality.py` に品質パイプラインを新設）。
+- **デフリンジ（色にじみ除去）**: pymatting の多段前景色推定 (`estimate_foreground_ml`) で半透明エッジのハローを除去。
+- **アルファマッティング**: 最高品質モードでトライマップ＋マッティングにより髪・毛先まで精密に透過（失敗時は自動フォールバック）。
+- **動画ちらつき低減**: 動き適応型の時間的アルファスムージングを実装（MatAnyone 等のメモリベース動画マッティングの知見を軽量適用）。ON/OFF 切替可能。
+- **新モデル追加**: `bria-rmbg`（BRIA RMBG・複雑背景に強い / 非商用）、`birefnet-hrsod`（高解像度・髪特化）、`isnet-anime`（アニメ特化）。
+- **WebM 品質改善**: 固定ビットレート (2M) を廃止し、VP9 CRF 固定品質モード（プリセット連動 CRF 20〜28、`-row-mt 1` 併用）へ移行。
+- **Claude Agent Skills 対応**: 透過品質のドメイン知識を `.claude/skills/transparency-quality/SKILL.md` としてプロジェクトに同梱。
+
+### v3.1 (2026-05-23)
 - **MIME & 画像シグネチャ二重検証**: 不正ファイルによるサーバーサイド攻撃やバグを防御。
 - **コマンドインジェクションの完全防御**: 外部プロセス呼び出し時に `shell=False` を明示し、安全に引数を処理。
 - **同時実行数制御 (BoundedSemaphore)**: 同時に実行可能なジョブ数を制限し、過負荷や VRAM 枯渇 (OOM) を防止。

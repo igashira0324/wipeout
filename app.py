@@ -42,6 +42,14 @@ try:
 except ImportError:
     REMBG_AVAILABLE = False
 
+from quality import (
+    QUALITY_PRESETS,
+    WEBM_CRF,
+    normalize_quality,
+    remove_with_quality,
+    TemporalAlphaSmoother,
+)
+
 try:
     from realesrgan import RealESRGANer
     from basicsr.archs.rrdbnet_arch import RRDBNet
@@ -412,43 +420,47 @@ def extract_frames(video_path, frames_dir, job_id, has_transparency=False):
 
 
 
-def remove_background(frames, output_dir, job_id, model_name="u2net_human_seg", bg_color="transparent"):
-    """Remove background from each frame using rembg."""
+def remove_background(frames, output_dir, job_id, model_name="u2net_human_seg", bg_color="transparent",
+                      quality="standard", temporal_smooth=True):
+    """Remove background from each frame using rembg with the quality pipeline."""
     global processing_progress
-    
+
     if not REMBG_AVAILABLE:
         raise Exception("rembg is not installed.")
-    
+
+    quality = normalize_quality(quality)
     processing_progress[job_id]['status'] = 'AIモデルをロード中...'
-    
+
     # Create or get rembg session for better performance
     session, device = get_session(model_name)
     processing_progress[job_id]['device'] = device
-    
+
     processing_progress[job_id]['status'] = '背景透過処理中'
-    
+
     processed_frames = []
     total = len(frames)
-    
+
+    # 動画のみ時間的スムージング(ちらつき低減)を適用
+    smoother = TemporalAlphaSmoother() if (temporal_smooth and total > 1) else None
+
     # Try to import torch for CUDA cache clearing
     try:
         import torch
     except ImportError:
         torch = None
-        
+
     import gc
 
     start_processing_time = time.time()
     processing_progress[job_id]['start_time'] = start_processing_time
-    
+
     for i, frame_path in enumerate(frames):
         # Read frame
-        with open(frame_path, 'rb') as f:
-            input_data = f.read()
-        
+        frame_img = Image.open(frame_path).convert('RGB')
+
         # Remove background with error handling
         try:
-            output_data = remove(input_data, session=session)
+            cutout = remove_with_quality(frame_img, session, quality)
         except Exception as e:
             if "bad allocation" in str(e):
                 print(f"[{job_id}] Memory error at frame {i+1}. Retrying...", flush=True)
@@ -456,24 +468,23 @@ def remove_background(frames, output_dir, job_id, model_name="u2net_human_seg", 
                     torch.cuda.empty_cache()
                 gc.collect()
                 try:
-                    output_data = remove(input_data, session=session)
+                    cutout = remove_with_quality(frame_img, session, quality)
                 except Exception as retry_e:
                     raise Exception(f"GPU memory error: {retry_e}")
             else:
                 raise e
-        
+
+        if smoother:
+            cutout = smoother.apply(frame_img, cutout)
+
         # Apply background color if specified
         output_path = output_dir / frame_path.name
         if bg_color and bg_color != 'transparent':
-            # Open as PIL Image, apply bg color, save
-            output_img = Image.open(BytesIO(output_data))
-            output_img = apply_background_color(output_img, bg_color)
-            output_img.save(str(output_path), 'PNG')
+            output_img = apply_background_color(cutout, bg_color)
         else:
-            # Save as-is (transparent)
-            with open(output_path, 'wb') as f:
-                f.write(output_data)
-        
+            output_img = cutout
+        output_img.save(str(output_path), 'PNG')
+
         processed_frames.append(output_path)
         
         # System resource monitoring
@@ -506,8 +517,9 @@ def remove_background(frames, output_dir, job_id, model_name="u2net_human_seg", 
             print(f"[{job_id}] {status_msg}", flush=True)
 
         # Explicit cleanup to prevent VRAM leak
-        del input_data
-        del output_data
+        del frame_img
+        del cutout
+        del output_img
         if (i + 1) % 10 == 0:
             if torch and torch.cuda.is_available():
                 torch.cuda.empty_cache()
@@ -517,11 +529,12 @@ def remove_background(frames, output_dir, job_id, model_name="u2net_human_seg", 
     return processed_frames
 
 
-def create_webm(frames_dir, output_path, fps, job_id):
-    """Create WebM video with alpha channel."""
+def create_webm(frames_dir, output_path, fps, job_id, quality="standard"):
+    """Create WebM video with alpha channel (VP9, CRF constant-quality mode)."""
     global processing_progress
     processing_progress[job_id]['status'] = 'WebM生成中'
-    
+
+    crf = WEBM_CRF.get(normalize_quality(quality), 28)
     input_pattern = str(frames_dir / 'frame_%06d.png')
     cmd = [
         'ffmpeg', '-y',
@@ -529,7 +542,11 @@ def create_webm(frames_dir, output_path, fps, job_id):
         '-i', input_pattern,
         '-c:v', 'libvpx-vp9',
         '-pix_fmt', 'yuva420p',
-        '-b:v', '2M',
+        '-crf', str(crf),
+        '-b:v', '0',
+        '-row-mt', '1',
+        '-deadline', 'good',
+        '-cpu-used', '2',
         '-auto-alt-ref', '0',
         str(output_path)
     ]
@@ -726,6 +743,8 @@ def upload():
     model = request.form.get('model', 'u2net_human_seg')
     bg_color = request.form.get('bg_color', 'transparent')
     file_type = request.form.get('file_type', 'video')
+    quality = normalize_quality(request.form.get('quality', 'standard'))
+    temporal_smooth = request.form.get('temporal_smooth', 'true') != 'false'
     
     if file.filename == '':
         return jsonify({'error': 'ファイルが選択されていません。'}), 400
@@ -748,13 +767,10 @@ def upload():
             
             # Get session
             session, device = get_session(model)
-            
-            # Remove background
-            output_data = remove(input_data, session=session)
-            
-            # Open as PIL Image
-            output_img = Image.open(BytesIO(output_data))
-            
+
+            # Remove background with the selected quality preset
+            output_img = remove_with_quality(input_data, session, quality)
+
             # Apply background color if specified
             output_img = apply_background_color(output_img, bg_color)
             
@@ -791,7 +807,7 @@ def upload():
             history_data = {
                 'type': 'Image',
                 'filename': file.filename,
-                'model': model,
+                'model': model if quality == 'standard' else f"{model} ({QUALITY_PRESETS[quality]['label']})",
                 'bg_color': bg_color,
                 'resolution': f"{output_img.width}x{output_img.height}",
                 'input_size': f"{input_size / 1024:.1f} KB",
@@ -832,12 +848,14 @@ def upload():
         uploaded_path = app.config['UPLOAD_FOLDER'] / f'{job_id}_{filename}'
         file.save(str(uploaded_path))
         
-        # Store model and bg_color selection for this job
+        # Store model, bg_color and quality selection for this job
         processing_progress[job_id] = {
             'status': '待機中',
             'progress': 0,
             'model': model,
             'bg_color': bg_color,
+            'quality': quality,
+            'temporal_smooth': temporal_smooth,
             'type': 'video'
         }
         
@@ -854,7 +872,8 @@ def upload():
         })
 
 
-def run_processing_task(job_id, video_path, frames_dir, output_dir, model_name, bg_color="transparent"):
+def run_processing_task(job_id, video_path, frames_dir, output_dir, model_name, bg_color="transparent",
+                        quality="standard", temporal_smooth=True):
     """Background task to process the video."""
     global processing_progress
     
@@ -877,7 +896,8 @@ def run_processing_task(job_id, video_path, frames_dir, output_dir, model_name, 
             processing_progress[job_id]['status'] = 'GPU/モデル準備中...'
             processing_progress[job_id]['progress'] = 2
             
-            remove_background(frames, output_dir, job_id, model_name=model_name, bg_color=bg_color)
+            remove_background(frames, output_dir, job_id, model_name=model_name, bg_color=bg_color,
+                              quality=quality, temporal_smooth=temporal_smooth)
             
             # 3. Create output files (remaining 2%)
             is_transparent = bg_color == 'transparent'
@@ -888,7 +908,7 @@ def run_processing_task(job_id, video_path, frames_dir, output_dir, model_name, 
             if is_transparent:
                 processing_progress[job_id]['status'] = 'WebM生成中'
                 processing_progress[job_id]['progress'] = 99
-                create_webm(output_dir, video_path, fps, job_id)
+                create_webm(output_dir, video_path, fps, job_id, quality=quality)
             else:
                 processing_progress[job_id]['status'] = 'MP4生成中'
                 processing_progress[job_id]['progress'] = 99
@@ -922,7 +942,7 @@ def run_processing_task(job_id, video_path, frames_dir, output_dir, model_name, 
             history_data = {
                 'type': 'Video',
                 'filename': str(video_path.name).replace(f'{job_id}_', ''), # Original filename
-                'model': model_name,
+                'model': model_name if quality == 'standard' else f"{model_name} ({QUALITY_PRESETS[quality]['label']})",
                 'bg_color': bg_color,
                 'resolution': f"{width}x{height}",
                 'input_size': f"{input_size / (1024*1024):.1f} MB",
@@ -951,7 +971,9 @@ def process_video(job_id):
         
     model_name = processing_progress[job_id].get('model', 'u2net_human_seg')
     bg_color = processing_progress[job_id].get('bg_color', 'transparent')
-    
+    quality = processing_progress[job_id].get('quality', 'standard')
+    temporal_smooth = processing_progress[job_id].get('temporal_smooth', True)
+
     # Find uploaded file
     upload_files = list(app.config['UPLOAD_FOLDER'].glob(f'{job_id}_*'))
     if not upload_files:
@@ -968,7 +990,7 @@ def process_video(job_id):
     # Start thread
     thread = threading.Thread(
         target=run_processing_task,
-        args=(job_id, video_path, frames_dir, output_dir, model_name, bg_color)
+        args=(job_id, video_path, frames_dir, output_dir, model_name, bg_color, quality, temporal_smooth)
     )
     thread.daemon = True
     thread.start()

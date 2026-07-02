@@ -85,8 +85,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let eventSource = null;
     let selectedModel = 'u2net_human_seg';
     let selectedBgColor = 'transparent';
+    let selectedQuality = 'standard';
     let customColor = '#00FF00'; // Default to green for chroma key
     let isImageFile = false;
+    const temporalSmoothCheckbox = document.getElementById('temporalSmooth');
 
     // Background color options
     const bgOptions = document.querySelectorAll('.bg-option');
@@ -126,6 +128,18 @@ document.addEventListener('DOMContentLoaded', () => {
             card.classList.add('active');
             radio.checked = true;
             selectedModel = radio.value;
+        });
+    });
+
+    // Quality preset selection logic
+    const qualityCards = document.querySelectorAll('#qualitySection .quality-card');
+    qualityCards.forEach(card => {
+        card.addEventListener('click', () => {
+            qualityCards.forEach(c => c.classList.remove('active'));
+            card.classList.add('active');
+            const radio = card.querySelector('input[name="quality"]');
+            radio.checked = true;
+            selectedQuality = radio.value;
         });
     });
 
@@ -447,6 +461,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 formData.append('model', selectedModel);
                 formData.append('bg_color', selectedBgColor);
                 formData.append('file_type', isImageFile ? 'image' : 'video');
+                formData.append('quality', selectedQuality);
+                formData.append('temporal_smooth', temporalSmoothCheckbox && temporalSmoothCheckbox.checked ? 'true' : 'false');
             } else {
                 formData.append('upscaleModel', selectedUpscaleModel);
                 formData.append('upscaleRatio', selectedUpscaleScale);

@@ -1,5 +1,6 @@
 flask>=3.1.3,<4.0
-rembg[gpu]>=2.0.50
+rembg[gpu]>=2.0.69  # bria-rmbg / birefnet-hrsod / isnet-anime対応
+pymatting>=1.1.12   # 品質パイプライン(デフリンジ・アルファマッティング)
 pillow>=10.0.0
 numpy>=1.24.0
 realesrgan
